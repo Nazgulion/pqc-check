@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Nazgulion/pqc-check/internal/dnsprobe"
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 const textWidth = 96

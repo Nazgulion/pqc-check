@@ -14,27 +14,45 @@ import (
 
 	"github.com/Nazgulion/pqc-check/internal/dnsprobe"
 	"github.com/Nazgulion/pqc-check/internal/httpprobe"
-	"github.com/Nazgulion/pqc-check/internal/model"
-	"github.com/Nazgulion/pqc-check/internal/netx"
-	"github.com/Nazgulion/pqc-check/internal/score"
 	"github.com/Nazgulion/pqc-check/internal/sshprobe"
-	"github.com/Nazgulion/pqc-check/internal/target"
 	"github.com/Nazgulion/pqc-check/internal/tlsprobe"
+	"github.com/Nazgulion/pqc-check/model"
+	"github.com/Nazgulion/pqc-check/netx"
+	"github.com/Nazgulion/pqc-check/score"
+	"github.com/Nazgulion/pqc-check/target"
 )
 
-// Version of the tool, reported in results, the User-Agent and the SSH
-// banner. Release builds set it with
-// -ldflags "-X github.com/Nazgulion/pqc-check/internal/scan.Version=1.2.3".
+// Version of the pqc-check scanner. Release builds set it with
+// -ldflags "-X github.com/Nazgulion/pqc-check/scan.Version=1.2.3".
 var Version = "dev"
 
-// A binary built with `go install module@version` has no -X flag, but Go
-// records the module version in the build info: use that instead of "dev".
+const modulePath = "github.com/Nazgulion/pqc-check"
+
+// Without the -X flag, Go's build info still records the module version:
+// as the main module after `go install module@version`, or as a dependency
+// when another program imports this package.
 func init() {
 	if Version != "dev" {
 		return
 	}
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		Version = strings.TrimPrefix(bi.Main.Version, "v")
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+	v := ""
+	if bi.Main.Path == modulePath {
+		v = bi.Main.Version
+	}
+	for _, d := range bi.Deps {
+		if d.Path == modulePath {
+			v = d.Version
+			if d.Replace != nil {
+				v = d.Replace.Version // "" for a local directory
+			}
+		}
+	}
+	if v != "" && v != "(devel)" {
+		Version = strings.TrimPrefix(v, "v")
 	}
 }
 
@@ -51,10 +69,18 @@ type Config struct {
 	HandshakeTimeout time.Duration // §8: 10 s
 	ScanTimeout      time.Duration // §8: 90 s
 	ContactURL       string        // shown in the User-Agent and SSH banner
-	DNSServers       []string      // for DNSSEC; nil = system + public fallback
-	FetchSSHHostKey  bool          // S3
-	SkipDNSSEC       bool
-	DisableSSH       bool
+
+	// How the scanner introduces itself to scanned servers and in results.
+	// Zero values mean pqc-check's own identity ("pqc-check/1.2.3",
+	// "SSH-2.0-PQCCheck_1.2.3"). A program that embeds the scanner sets its
+	// own, e.g. Name "PQC-Inspector", AppVersion "2.0.0".
+	Name            string   // User-Agent product token and result "scanner" name
+	SSHName         string   // SSH software name; default: Name without '-' and spaces
+	AppVersion      string   // version shown with Name; default Version
+	DNSServers      []string // for DNSSEC; nil = system + public fallback
+	FetchSSHHostKey bool     // S3
+	SkipDNSSEC      bool
+	DisableSSH      bool
 
 	// Ports chosen on the command line; nil / 0 means the defaults.
 	TLSPortsOverride []uint16
@@ -75,12 +101,31 @@ func New(cfg Config) *Scanner {
 	if cfg.ScanTimeout == 0 {
 		cfg.ScanTimeout = 90 * time.Second
 	}
+	if cfg.Name == "" {
+		cfg.Name, cfg.SSHName = "pqc-check", "PQCCheck"
+	}
+	if cfg.SSHName == "" {
+		cfg.SSHName = strings.NewReplacer("-", "", " ", "").Replace(cfg.Name)
+	}
+	if cfg.AppVersion == "" {
+		cfg.AppVersion = Version
+	}
 	return &Scanner{cfg: cfg}
+}
+
+// scannerName is the result's "scanner" field: the program and its version,
+// plus the engine version when the scanner is embedded in another program.
+func (s *Scanner) scannerName() string {
+	n := strings.ToLower(s.cfg.Name) + " " + s.cfg.AppVersion
+	if s.cfg.Name != "pqc-check" {
+		n += " (pqc-check " + Version + ")"
+	}
+	return n
 }
 
 // UserAgent identifies the scanner in HTTP requests.
 func (s *Scanner) UserAgent() string {
-	ua := "pqc-check/" + Version
+	ua := s.cfg.Name + "/" + s.cfg.AppVersion
 	if s.cfg.ContactURL != "" {
 		ua += " (+" + s.cfg.ContactURL + ")"
 	}
@@ -90,7 +135,7 @@ func (s *Scanner) UserAgent() string {
 // SSHBanner identifies the scanner to SSH servers (RFC 4253 §4.2).
 func (s *Scanner) SSHBanner() string {
 	// RFC 4253 §4.2: the software version may not contain spaces or '-'.
-	b := "SSH-2.0-PQCCheck_" + strings.NewReplacer("-", ".", " ", "_").Replace(Version)
+	b := "SSH-2.0-" + s.cfg.SSHName + "_" + strings.NewReplacer("-", ".", " ", "_").Replace(s.cfg.AppVersion)
 	if s.cfg.ContactURL != "" {
 		b += " scanner +" + s.cfg.ContactURL
 	}
@@ -154,7 +199,7 @@ func (s *Scanner) Run(parent context.Context, req Request, emit func(Event)) *mo
 	}
 	res := &model.ScanResult{
 		ScanID: req.ScanID, Target: req.Target, Sector: req.Sector, Ports: profile,
-		StartedAt: &started, Status: model.StatusRunning, Scanner: "pqc-check " + Version,
+		StartedAt: &started, Status: model.StatusRunning, Scanner: s.scannerName(),
 		Endpoints: []model.Endpoint{}, Findings: []model.Finding{}, Gaps: []string{},
 	}
 	rz := req.Resolution

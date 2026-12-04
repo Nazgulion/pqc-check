@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
 	"github.com/Nazgulion/pqc-check/internal/sshprobe"
 	"github.com/Nazgulion/pqc-check/internal/tlsprobe"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 // Finding IDs.

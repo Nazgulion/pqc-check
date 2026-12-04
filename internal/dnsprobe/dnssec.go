@@ -13,7 +13,7 @@ import (
 
 	"github.com/miekg/dns"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 // RSA-based DNSSEC algorithms.

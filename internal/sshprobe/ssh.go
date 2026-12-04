@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
-	"github.com/Nazgulion/pqc-check/internal/netx"
+	"github.com/Nazgulion/pqc-check/model"
+	"github.com/Nazgulion/pqc-check/netx"
 )
 
 const (

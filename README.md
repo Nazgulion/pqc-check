@@ -42,14 +42,14 @@ Verify the download, unpack it and put the binary on your `PATH`:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS          # macOS: shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf pqc-check_1.0.1_linux_amd64.tar.gz
-sudo install pqc-check_1.0.1_linux_amd64/pqc-check /usr/local/bin/
+tar -xzf pqc-check_1.1.0_linux_amd64.tar.gz
+sudo install pqc-check_1.1.0_linux_amd64/pqc-check /usr/local/bin/
 pqc-check --version
 ```
 
 With Go 1.26 or later you can also build it yourself: `go install github.com/Nazgulion/pqc-check/cmd/pqc-check@latest`.
 
-On Windows, check the hash with `Get-FileHash pqc-check_1.0.1_windows_amd64.zip` and compare it with the line in `SHA256SUMS`, then unzip and run `pqc-check.exe`.
+On Windows, check the hash with `Get-FileHash pqc-check_1.1.0_windows_amd64.zip` and compare it with the line in `SHA256SUMS`, then unzip and run `pqc-check.exe`.
 
 **macOS:** the binaries are not signed or notarized, so Gatekeeper blocks a binary downloaded with a browser. After verifying the checksum, remove the quarantine flag: `xattr -d com.apple.quarantine pqc-check`. Archives downloaded with `curl` are not quarantined.
 
@@ -105,11 +105,11 @@ Fail a pipeline when a domain falls below grade B:
 # GitHub Actions
 - name: PQC readiness
   run: |
-    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.0.1/pqc-check_1.0.1_linux_amd64.tar.gz
-    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.0.1/SHA256SUMS
+    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.1.0/pqc-check_1.1.0_linux_amd64.tar.gz
+    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.1.0/SHA256SUMS
     sha256sum --ignore-missing -c SHA256SUMS
-    tar -xzf pqc-check_1.0.1_linux_amd64.tar.gz
-    ./pqc-check_1.0.1_linux_amd64/pqc-check -q -f md -o pqc-report.md --fail-under B example.com
+    tar -xzf pqc-check_1.1.0_linux_amd64.tar.gz
+    ./pqc-check_1.1.0_linux_amd64/pqc-check -q -f md -o pqc-report.md --fail-under B example.com
 ```
 
 ## What it checks
@@ -156,6 +156,34 @@ Every archive also contains `skill/pqc-domain-check/SKILL.md`, and each release 
 
 - **Claude Code:** copy it to `~/.claude/skills/pqc-domain-check/SKILL.md` (personal) or `.claude/skills/pqc-domain-check/SKILL.md` (one project). Then ask, for example, "check example.com for PQC readiness".
 - **claude.ai:** zip the `pqc-domain-check` folder and upload it as a custom skill in Settings. This needs code execution with network access.
+
+## Go packages
+
+The scanner is also a Go library. The PQC Inspector web app uses it.
+
+| Package | What it does |
+|---|---|
+| `scan` | Runs a scan of one target. |
+| `target` | Validates a host name and resolves it, keeping only the addresses that may be contacted. |
+| `netx` | The dialer every probe goes through: address policy at connect time, at most 3 connections per IP. |
+| `score` | Turns probe results into findings and grades. |
+| `model` | The result types, which marshal to the JSON that `--format json` prints. |
+
+```go
+host, err := target.NormalizeHost("example.com")
+if err != nil { /* not a valid public host name */ }
+rz, err := target.Resolve(ctx, nil, host, false) // public addresses only
+if err != nil { /* no addresses, or none public */ }
+s := scan.New(scan.Config{
+	Dialer:     netx.NewDialer(false),
+	ContactURL: "https://example.org/scanner", // shown to scanned servers
+	Name:       "MyScanner", AppVersion: "1.0.0", // default: pqc-check's own identity
+})
+res := s.Run(ctx, scan.Request{Target: host, Resolution: rz}, func(e scan.Event) { /* progress */ })
+fmt.Println(res.Grade)
+```
+
+The probe packages stay internal. Finding IDs are stable: new ones may be added, existing ones are never renamed.
 
 ## Building
 

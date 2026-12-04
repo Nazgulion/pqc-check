@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 // tlsServer starts a local TLS server with a self-signed ECDSA certificate

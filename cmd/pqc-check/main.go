@@ -26,11 +26,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
-	"github.com/Nazgulion/pqc-check/internal/netx"
-	"github.com/Nazgulion/pqc-check/internal/scan"
-	"github.com/Nazgulion/pqc-check/internal/score"
-	"github.com/Nazgulion/pqc-check/internal/target"
+	"github.com/Nazgulion/pqc-check/model"
+	"github.com/Nazgulion/pqc-check/netx"
+	"github.com/Nazgulion/pqc-check/scan"
+	"github.com/Nazgulion/pqc-check/score"
+	"github.com/Nazgulion/pqc-check/target"
 )
 
 // Exit statuses, documented in --help and the README.

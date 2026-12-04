@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/netx"
+	"github.com/Nazgulion/pqc-check/netx"
 )
 
 // selfSigned makes a certificate for "test.example" with the given key.

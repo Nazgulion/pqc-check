@@ -5,8 +5,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
-	"github.com/Nazgulion/pqc-check/internal/scan"
+	"github.com/Nazgulion/pqc-check/model"
+	"github.com/Nazgulion/pqc-check/scan"
 )
 
 // mdText makes server-supplied text safe inside Markdown: no raw HTML,

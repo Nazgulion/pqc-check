@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
-	"github.com/Nazgulion/pqc-check/internal/netx"
-	"github.com/Nazgulion/pqc-check/internal/target"
+	"github.com/Nazgulion/pqc-check/model"
+	"github.com/Nazgulion/pqc-check/netx"
+	"github.com/Nazgulion/pqc-check/target"
 )
 
 // silent accepts TCP connections and never says anything.

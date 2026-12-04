@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 // Algorithm OIDs that Go's x509 package may not know.

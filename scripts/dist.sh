@@ -25,7 +25,7 @@ for p in $PLATFORMS; do
   [ "$os" = windows ] && bin=pqc-check.exe
   mkdir -p "$stage/skill/pqc-domain-check"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-    -ldflags "-s -w -X github.com/Nazgulion/pqc-check/internal/scan.Version=$VERSION" -o "$stage/$bin" ./cmd/pqc-check
+    -ldflags "-s -w -X github.com/Nazgulion/pqc-check/scan.Version=$VERSION" -o "$stage/$bin" ./cmd/pqc-check
   cp README.md LICENSE dist/THIRD_PARTY_LICENSES.txt "$stage/"
   cp skill/pqc-domain-check/SKILL.md "$stage/skill/pqc-domain-check/"
   find "$stage" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +

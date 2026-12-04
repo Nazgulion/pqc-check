@@ -19,7 +19,7 @@ builds:
       - -trimpath
       - -buildvcs=false
     ldflags:
-      - -s -w -X github.com/Nazgulion/pqc-check/internal/scan.Version={{ .Version }}
+      - -s -w -X github.com/Nazgulion/pqc-check/scan.Version={{ .Version }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     mod_timestamp: "{{ .CommitTimestamp }}"

@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
-	"github.com/Nazgulion/pqc-check/internal/target"
+	"github.com/Nazgulion/pqc-check/model"
+	"github.com/Nazgulion/pqc-check/target"
 )
 
 // Dialer connects to pinned addresses with a per-IP concurrency cap.

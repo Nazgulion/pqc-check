@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 func ids(fs []model.Finding) []string {

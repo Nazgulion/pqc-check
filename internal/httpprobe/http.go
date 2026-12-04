@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 // Platforms used by the recommendation table.

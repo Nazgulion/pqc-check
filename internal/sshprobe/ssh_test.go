@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Nazgulion/pqc-check/internal/netx"
+	"github.com/Nazgulion/pqc-check/netx"
 )
 
 func mpint(b []byte) []byte {

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Nazgulion/pqc-check/internal/model"
+	"github.com/Nazgulion/pqc-check/model"
 )
 
 func withProbes(ep *model.Endpoint, ps ...model.Probe) *model.Endpoint {

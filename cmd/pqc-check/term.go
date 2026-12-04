@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Nazgulion/pqc-check/internal/scan"
+	"github.com/Nazgulion/pqc-check/scan"
 )
 
 // palette adds ANSI colors when on.

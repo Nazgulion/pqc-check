@@ -2,7 +2,7 @@
 
 GIT_VERSION := $(shell git describe --tags --dirty 2>/dev/null | sed 's/^v//')
 VERSION     ?= $(if $(GIT_VERSION),$(GIT_VERSION),dev)
-LDFLAGS     := -s -w -X github.com/Nazgulion/pqc-check/internal/scan.Version=$(VERSION)
+LDFLAGS     := -s -w -X github.com/Nazgulion/pqc-check/scan.Version=$(VERSION)
 
 .PHONY: help build test lint lab lab-down dist clean
 
