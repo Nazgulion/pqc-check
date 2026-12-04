@@ -3,6 +3,7 @@ package sshprobe
 import (
 	"bufio"
 	"context"
+	"io"
 	"net"
 	"net/netip"
 	"strings"
@@ -33,7 +34,10 @@ func hostile(t *testing.T, chunk string, total int) netip.AddrPort {
 						return
 					}
 				}
-				_, _ = c.Read(make([]byte, 1))
+				// Drain until the client hangs up. Closing with the client's
+				// banner unread would send a reset, which can discard lines
+				// the client has not read yet and make the test flaky.
+				_, _ = io.Copy(io.Discard, c)
 			}()
 		}
 	}()

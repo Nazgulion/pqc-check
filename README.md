@@ -42,14 +42,14 @@ Verify the download, unpack it and put the binary on your `PATH`:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS          # macOS: shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf pqc-check_1.1.0_linux_amd64.tar.gz
-sudo install pqc-check_1.1.0_linux_amd64/pqc-check /usr/local/bin/
+tar -xzf pqc-check_1.1.1_linux_amd64.tar.gz
+sudo install pqc-check_1.1.1_linux_amd64/pqc-check /usr/local/bin/
 pqc-check --version
 ```
 
 With Go 1.26 or later you can also build it yourself: `go install github.com/Nazgulion/pqc-check/cmd/pqc-check@latest`.
 
-On Windows, check the hash with `Get-FileHash pqc-check_1.1.0_windows_amd64.zip` and compare it with the line in `SHA256SUMS`, then unzip and run `pqc-check.exe`.
+On Windows, check the hash with `Get-FileHash pqc-check_1.1.1_windows_amd64.zip` and compare it with the line in `SHA256SUMS`, then unzip and run `pqc-check.exe`.
 
 **macOS:** the binaries are not signed or notarized, so Gatekeeper blocks a binary downloaded with a browser. After verifying the checksum, remove the quarantine flag: `xattr -d com.apple.quarantine pqc-check`. Archives downloaded with `curl` are not quarantined.
 
@@ -105,11 +105,11 @@ Fail a pipeline when a domain falls below grade B:
 # GitHub Actions
 - name: PQC readiness
   run: |
-    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.1.0/pqc-check_1.1.0_linux_amd64.tar.gz
-    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.1.0/SHA256SUMS
+    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.1.1/pqc-check_1.1.1_linux_amd64.tar.gz
+    curl -sSfLO https://github.com/Nazgulion/pqc-check/releases/download/v1.1.1/SHA256SUMS
     sha256sum --ignore-missing -c SHA256SUMS
-    tar -xzf pqc-check_1.1.0_linux_amd64.tar.gz
-    ./pqc-check_1.1.0_linux_amd64/pqc-check -q -f md -o pqc-report.md --fail-under B example.com
+    tar -xzf pqc-check_1.1.1_linux_amd64.tar.gz
+    ./pqc-check_1.1.1_linux_amd64/pqc-check -q -f md -o pqc-report.md --fail-under B example.com
 ```
 
 ## What it checks
