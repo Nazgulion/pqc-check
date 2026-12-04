@@ -32,6 +32,7 @@ const (
 	IDCDNEdgeOnly        = "CDN_EDGE_ONLY"
 	IDTLSPQCKex          = "TLS_PQC_KEX"
 	IDSSHPQCKex          = "SSH_PQC_KEX"
+	IDChecksIncomplete   = "CHECKS_INCOMPLETE"
 )
 
 const (
@@ -62,6 +63,22 @@ func evidence(ep *model.Endpoint, ids ...string) string {
 		return "derived from the endpoint's probe results"
 	}
 	return strings.Join(parts, " | ")
+}
+
+// errored reports whether a probe with one of these IDs ran but could not be
+// completed (timeout, local failure). Its negative answer means "not
+// checked", so no finding may rest on it.
+func errored(ep *model.Endpoint, ids ...string) bool {
+	for _, p := range ep.Probes {
+		if p.Error && slices.Contains(ids, p.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+func ran(ep *model.Endpoint, id string) bool {
+	return slices.ContainsFunc(ep.Probes, func(p model.Probe) bool { return p.ID == id })
 }
 
 // Endpoint scores one reachable endpoint in place: findings and grade.
@@ -141,7 +158,10 @@ func tlsFindings(ep *model.Endpoint) []model.Finding {
 	}
 
 	// --- High ---
-	if !has13 {
+	// "No TLS 1.3" needs a real answer: from T1/1.3, or from the TLS 1.3
+	// handshake T3 when T1/1.3 got none.
+	known13 := !errored(ep, "T1/1.3") || (ran(ep, "T3") && !errored(ep, "T3"))
+	if !has13 && known13 {
 		add(model.Finding{
 			ID: IDTLS13Unsupported, Severity: model.SevHigh, Category: catKex, Fix: model.FixUpgrade,
 			Title:          "PQC impossible: TLS 1.3 required",
@@ -152,7 +172,9 @@ func tlsFindings(ep *model.Endpoint) []model.Finding {
 	}
 
 	// --- Medium ---
-	if has13 && !t.PQCHybrid {
+	// T2 is the X25519MLKEM768-only handshake; if it got no answer (and no
+	// other probe proved support), hybrid support is unknown, not absent.
+	if has13 && !t.PQCHybrid && !errored(ep, "T2") {
 		expl := "Traffic recorded today could be decrypted by a future quantum computer (\"harvest now, decrypt later\")."
 		if len(t.PQCGroups) > 0 {
 			expl += " The server supports " + strings.Join(t.PQCGroups, ", ") + ", but not X25519MLKEM768, which is what browsers offer."
@@ -212,14 +234,32 @@ func tlsFindings(ep *model.Endpoint) []model.Finding {
 		})
 	}
 
-	// --- Pass ---
-	if t.PQCHybrid && preferredPQ && !t.RSAKex && !legacy {
+	// --- Pass --- (only when the checks that could spoil it all answered)
+	if t.PQCHybrid && preferredPQ && !t.RSAKex && !legacy && !errored(ep, "T5", "T1/1.0", "T1/1.1") {
 		add(model.Finding{
 			ID: IDTLSPQCKex, Severity: model.SevPass, Category: catKex, Fix: model.FixNone,
 			Title:          "Quantum-safe key exchange",
 			Explanation:    "Connections use hybrid post-quantum key exchange (" + t.NegotiatedGroup + "), so recorded traffic stays protected against future quantum computers.",
 			Recommendation: "—",
 			Evidence:       evidence(ep, "T2", "T3"),
+		})
+	}
+
+	// --- Info: checks that could not be completed ---
+	var missing, missingIDs []string
+	for _, p := range ep.Probes {
+		if p.Error && strings.HasPrefix(p.ID, "T") {
+			missing = append(missing, p.ID+" ("+p.Name+"): "+p.Result)
+			missingIDs = append(missingIDs, p.ID)
+		}
+	}
+	if len(missing) > 0 {
+		add(model.Finding{
+			ID: IDChecksIncomplete, Severity: model.SevInfo, Category: catScope, Fix: model.FixNone,
+			Title:          "Some checks did not complete",
+			Explanation:    "These checks got no usable answer, so the findings that depend on them are missing and the grade may look better than the real configuration: " + strings.Join(missing, "; ") + ".",
+			Recommendation: "Scan again later. If the same checks keep failing, a firewall, load balancer or rate limit may be dropping some handshakes.",
+			Evidence:       evidence(ep, missingIDs...),
 		})
 	}
 	return out

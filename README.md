@@ -141,13 +141,14 @@ Each reachable endpoint is graded from its findings. The domain grade is the wor
 | **D** | software too old for quantum-safe encryption | `TLS13_UNSUPPORTED`, `SSH_TOO_OLD_FOR_PQC` (high) |
 | **F** | serious weaknesses to fix now | `TLS_RSA_KEX`, `TLS_LEGACY_VERSIONS`, `CERT_WEAK_RSA` (critical) |
 
-A timeout or refused port is listed under "Not checked". It never counts as a pass or a fail. This is a readiness check, not a certification.
+A timeout or refused port is listed under "Not checked". It never counts as a pass or a fail. The same goes for a single probe that times out, or that fails on the tool's side (for example on a certificate type Go can't handle): it is never read as "not supported". Findings that depend on it are left out, and the `CHECKS_INCOMPLETE` info finding says which checks are missing. This is a readiness check, not a certification.
 
 ### Limits
 
 - Behind a CDN, only the CDN edge is visible; the connection from the CDN to your origin is not tested.
 - Public CAs don't issue post-quantum certificates yet, so a classical certificate is expected and only informational.
 - Some middleboxes drop the larger ClientHello that ML-KEM needs (about 1.2 KB more). The tool then reports a gap rather than "not supported".
+- A scanned server can't make the tool buffer or compute without limit. SSH lines before the version line are capped at 1 KiB each and 16 KiB in total, and SSH packets at 64 KiB. TLS handshake messages are capped at 256 KiB and chains at 10 certificates. RSA keys over 8192 bits aren't verified, and chain verification stops after 5 seconds.
 
 ## Claude skill
 

@@ -294,6 +294,9 @@ func rawHello(conn net.Conn, spec helloSpec, deadline time.Time) (*helloResult, 
 	_ = conn.SetDeadline(deadline)
 	res := &helloResult{Alert: -1}
 	if _, err := conn.Write(rec); err != nil {
+		if isTimeout(err) {
+			return res, errTimeout // our deadline (or a cancelled scan), not the server
+		}
 		res.Closed = shortNetErr(err)
 		return res, nil
 	}
@@ -350,6 +353,11 @@ func rawHello(conn net.Conn, spec helloSpec, deadline time.Time) (*helloResult, 
 	}
 }
 
+// maxHandshakeMsg bounds one plaintext handshake message (ServerHello,
+// Certificate, ServerKeyExchange, CertificateRequest). Real certificate chains
+// are a few KiB; 256 KiB leaves room for long CA lists in CertificateRequest.
+const maxHandshakeMsg = 256 << 10
+
 // recordReader turns TLS records into handshake messages.
 type recordReader struct {
 	r     *bufio.Reader
@@ -367,7 +375,7 @@ func (rr *recordReader) next() (msgType int, body []byte, alert int, err error) 
 	for {
 		if len(rr.hsBuf) >= 4 {
 			n := int(rr.hsBuf[1])<<16 | int(rr.hsBuf[2])<<8 | int(rr.hsBuf[3])
-			if n > 1<<20 {
+			if n > maxHandshakeMsg {
 				return 0, nil, -1, errors.New("handshake message too large")
 			}
 			if len(rr.hsBuf) >= 4+n {

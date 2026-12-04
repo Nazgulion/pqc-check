@@ -35,7 +35,15 @@ const (
 	msgDebug        = 4
 	msgDisconnect   = 1
 
-	maxPacket = 256 * 1024
+	// maxPacket bounds one unencrypted packet. RFC 4253 §6.1 only requires
+	// 35,000 bytes; real KEXINITs and key exchange replies are a few KiB.
+	maxPacket = 64 * 1024
+
+	// Limits on what a server may send before its identification line
+	// (RFC 4253 §4.2 allows other lines first, each at most 255 bytes).
+	maxBannerLine  = 1024      // bytes per line, lenient
+	maxBannerLines = 64        // lines before "SSH-"
+	maxBannerBytes = 16 * 1024 // bytes before "SSH-", in total
 )
 
 // PQCKexNames are the quantum-safe SSH key exchange methods (spec §2.2),
@@ -180,16 +188,25 @@ func describe(err error) string {
 }
 
 // readBanner reads lines until the "SSH-" identification line (RFC 4253
-// §4.2 allows other lines before it).
+// §4.2 allows other lines before it). Line length, line count and total size
+// are capped, so a hostile server can't make the scanner buffer without limit.
 func readBanner(br *bufio.Reader) (string, error) {
-	for i := 0; i < 32; i++ {
-		line, err := br.ReadString('\n')
+	total := 0
+	for i := 0; i < maxBannerLines; i++ {
+		line, err := readLine(br, maxBannerLine)
+		if errors.Is(err, errLineTooLong) {
+			if strings.HasPrefix(line, "SSH-") {
+				return "", errors.New("identification line longer than 1 KiB")
+			}
+			return "", fmt.Errorf("not an SSH server (line longer than 1 KiB, starting %q)", trimLine(line))
+		}
 		if err != nil {
 			if line != "" && !strings.HasPrefix(line, "SSH-") {
 				return "", fmt.Errorf("not an SSH server (got %q)", trimLine(line))
 			}
 			return "", err
 		}
+		total += len(line)
 		line = strings.TrimRight(line, "\r\n")
 		if strings.HasPrefix(line, "SSH-") {
 			if len(line) > 255 {
@@ -197,11 +214,30 @@ func readBanner(br *bufio.Reader) (string, error) {
 			}
 			return trimLine(line), nil
 		}
-		if len(line) > 1024 {
-			return "", errors.New("not an SSH server (overlong line)")
+		if total > maxBannerBytes {
+			return "", errors.New("not an SSH server (more than 16 KiB before the identification line)")
 		}
 	}
 	return "", errors.New("not an SSH server (no identification line)")
+}
+
+var errLineTooLong = errors.New("line too long")
+
+// readLine reads up to and including '\n', but at most max bytes: beyond
+// that it returns the first max bytes and errLineTooLong.
+func readLine(br *bufio.Reader, max int) (string, error) {
+	var buf []byte
+	for {
+		frag, err := br.ReadSlice('\n')
+		buf = append(buf, frag...)
+		if len(buf) > max {
+			return string(buf[:max]), errLineTooLong
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return string(buf), err
+	}
 }
 
 func trimLine(s string) string {

@@ -24,7 +24,15 @@ type Dialer struct {
 	AllowPrivate   bool          // local testing only
 
 	mu   sync.Mutex
-	sems map[netip.Addr]chan struct{}
+	sems map[netip.Addr]*ipSlots // only IPs with a connection open or waiting
+}
+
+// ipSlots is one IP's connection semaphore. refs counts the holders and
+// waiters; the entry is dropped from the map when it reaches zero, so the map
+// doesn't grow with every IP ever scanned.
+type ipSlots struct {
+	ch   chan struct{}
+	refs int
 }
 
 // NewDialer returns a Dialer with the §8 defaults.
@@ -35,38 +43,60 @@ func NewDialer(allowPrivate bool) *Dialer {
 // ErrBlocked is returned when asked to dial a non-public address.
 var ErrBlocked = errors.New("address is not public; connection refused by policy")
 
-func (d *Dialer) sem(ip netip.Addr) chan struct{} {
+// acquire takes one of ip's connection slots, waiting while all are in use.
+// The returned release must be called exactly once.
+func (d *Dialer) acquire(ctx context.Context, ip netip.Addr) (release func(), err error) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.sems == nil {
-		d.sems = map[netip.Addr]chan struct{}{}
+		d.sems = map[netip.Addr]*ipSlots{}
 	}
-	s, ok := d.sems[ip]
-	if !ok {
+	s := d.sems[ip]
+	if s == nil {
 		n := d.PerIP
 		if n <= 0 {
 			n = 3
 		}
-		s = make(chan struct{}, n)
+		s = &ipSlots{ch: make(chan struct{}, n)}
 		d.sems[ip] = s
 	}
-	return s
+	s.refs++
+	d.mu.Unlock()
+	unref := func() {
+		d.mu.Lock()
+		if s.refs--; s.refs == 0 {
+			delete(d.sems, ip)
+		}
+		d.mu.Unlock()
+	}
+	select {
+	case s.ch <- struct{}{}:
+	case <-ctx.Done():
+		unref()
+		return nil, ctx.Err()
+	}
+	return sync.OnceFunc(func() { <-s.ch; unref() }), nil
+}
+
+// tracked returns how many IPs have an entry in the slot map (for tests).
+func (d *Dialer) tracked() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.sems)
 }
 
 // Dial opens a TCP connection to addr. The returned conn holds one of the
-// IP's connection slots until it is closed.
+// IP's connection slots until it is closed. When ctx ends (the scan was
+// cancelled or ran out of time), every read and write on the conn fails at
+// once with a timeout, whatever deadline the probe set.
 func (d *Dialer) Dial(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
 	ip := addr.Addr().Unmap()
 	if ok, why := target.IsPublic(ip); !ok && !d.AllowPrivate {
 		return nil, fmt.Errorf("%w (%s)", ErrBlocked, why)
 	}
-	s := d.sem(ip)
-	select {
-	case s <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	release, err := d.acquire(ctx, ip)
+	if err != nil {
+		return nil, err
 	}
-	release := sync.OnceFunc(func() { <-s })
 	nd := net.Dialer{Timeout: d.ConnectTimeout}
 	// Belt and braces: verify the address the kernel is about to connect to.
 	nd.Control = func(network, address string, _ syscall.RawConn) error {
@@ -84,15 +114,51 @@ func (d *Dialer) Dial(ctx context.Context, addr netip.AddrPort) (net.Conn, error
 		release()
 		return nil, err
 	}
-	return &slotConn{Conn: conn, release: release}, nil
+	sc := &slotConn{Conn: conn, release: release}
+	sc.stop = context.AfterFunc(ctx, sc.expire)
+	return sc, nil
 }
 
+// slotConn releases the IP slot on Close and stops all I/O once the dial
+// context ends. Expiring sets a past deadline rather than closing, so the
+// probes see a timeout (an incomplete probe), not "the server closed".
 type slotConn struct {
 	net.Conn
 	release func()
+	stop    func() bool
+
+	mu      sync.Mutex
+	expired bool
+}
+
+var aLongTimeAgo = time.Unix(1, 0)
+
+func (c *slotConn) expire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expired = true
+	_ = c.Conn.SetDeadline(aLongTimeAgo)
+}
+
+func (c *slotConn) setDeadline(t time.Time, set func(time.Time) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.expired {
+		t = aLongTimeAgo
+	}
+	return set(t)
+}
+
+func (c *slotConn) SetDeadline(t time.Time) error { return c.setDeadline(t, c.Conn.SetDeadline) }
+func (c *slotConn) SetReadDeadline(t time.Time) error {
+	return c.setDeadline(t, c.Conn.SetReadDeadline)
+}
+func (c *slotConn) SetWriteDeadline(t time.Time) error {
+	return c.setDeadline(t, c.Conn.SetWriteDeadline)
 }
 
 func (c *slotConn) Close() error {
+	c.stop()
 	err := c.Conn.Close()
 	c.release()
 	return err

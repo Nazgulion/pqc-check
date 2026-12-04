@@ -181,6 +181,8 @@ var blockedPrefixes = func() []netip.Prefix {
 	return out
 }()
 
+var globalUnicast6 = netip.MustParsePrefix("2000::/3")
+
 // IsPublic reports whether addr is a globally routable unicast address that
 // the scanner may connect to, and if not, why.
 func IsPublic(addr netip.Addr) (bool, string) {
@@ -200,6 +202,11 @@ func IsPublic(addr netip.Addr) (bool, string) {
 		if p.Contains(addr) {
 			return false, "reserved or private range " + p.String()
 		}
+	}
+	// IANA allocates global unicast IPv6 only from 2000::/3; everything else
+	// is reserved (e.g. ::ffff:0:0:0/96 IPv4-translated, 0100::/8, 4000::/3).
+	if addr.Is6() && !globalUnicast6.Contains(addr) {
+		return false, "not in the IPv6 global unicast range 2000::/3"
 	}
 	if !addr.IsGlobalUnicast() {
 		return false, "not a global unicast address"

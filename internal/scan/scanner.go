@@ -5,6 +5,7 @@ package scan
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"runtime/debug"
 	"strings"
@@ -221,6 +222,13 @@ func (s *Scanner) Run(parent context.Context, req Request, emit func(Event)) *mo
 		dnsWG.Add(1)
 		go func() {
 			defer dnsWG.Done()
+			defer recoverAs("DNSSEC probe", req.Target, func() {
+				dnssec = dnsprobe.Result{
+					Probe: model.Probe{ID: "D2", Name: "DNSSEC algorithm", Error: true, Result: "the scanner failed internally while running this probe"},
+					Gap:   "DNSSEC algorithm could not be determined (internal scanner error)",
+				}
+			})
+			testHook("dnssec")
 			dctx, dcancel := context.WithTimeout(ctx, 15*time.Second)
 			defer dcancel()
 			dnssec = dnsprobe.DNSSEC(dctx, req.Target, s.cfg.DNSServers)
@@ -235,7 +243,14 @@ func (s *Scanner) Run(parent context.Context, req Request, emit func(Event)) *mo
 		go func() {
 			defer wg.Done()
 			ref := planned[i]
+			defer recoverAs("endpoint probe", ref.IP, func() {
+				ep := model.Endpoint{IP: ref.IP, Port: ref.Port, Protocol: ref.Protocol, Status: model.EndpointError,
+					Findings: []model.Finding{}, Probes: []model.Probe{}}
+				endpoints[i] = ep
+				gapsPer[i] = []string{gapText(j, ep.Key(), "the scanner failed internally while probing this endpoint")}
+			})
 			emit(Event{"endpoint_started", ref})
+			testHook("endpoint")
 			ep, gaps := s.probeEndpoint(ctx, req.Target, j)
 			endpoints[i], gapsPer[i] = ep, gaps
 			emit(Event{"endpoint_done", summarize(ep)})
@@ -366,6 +381,34 @@ func inheritCDN(eps []model.Endpoint) {
 	}
 }
 
+// recoverAs is deferred at the top of every goroutine the scanner starts: a
+// panic there would otherwise take the whole server down. It logs the stack
+// and lets fallback record the failure as a gap.
+func recoverAs(what, where string, fallback func()) {
+	if r := recover(); r != nil {
+		slog.Error("scanner goroutine panicked", "in", what, "target", where, "panic", r, "stack", string(debug.Stack()))
+		fallback()
+	}
+}
+
+// testHook lets tests inject a panic at a named point; nil in production.
+var testHookFn func(point string)
+
+func testHook(point string) {
+	if testHookFn != nil {
+		testHookFn(point)
+	}
+}
+
+func t2Errored(ep model.Endpoint) bool {
+	for _, p := range ep.Probes {
+		if p.ID == "T2" && p.Error {
+			return true
+		}
+	}
+	return false
+}
+
 func gapText(j job, label, text string) string {
 	if strings.HasPrefix(text, "connect timed out") {
 		return fmt.Sprintf("port %d timed out on %s", j.port, j.ip)
@@ -378,7 +421,9 @@ func summarize(ep model.Endpoint) EndpointDone {
 	switch {
 	case ep.TLS != nil:
 		pqc := ep.TLS.PQCHybrid
-		d.PQC = &pqc
+		if pqc || !t2Errored(ep) { // unknown stays nil
+			d.PQC = &pqc
+		}
 		if len(ep.TLS.Versions) > 0 {
 			d.Detail = "TLS " + ep.TLS.Versions[0]
 		}

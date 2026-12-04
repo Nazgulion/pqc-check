@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/hex"
+	"fmt"
 	"time"
 
 	"github.com/Nazgulion/pqc-check/internal/model"
@@ -128,10 +129,26 @@ func certSigAlgOID(der []byte) (string, bool) {
 	return v.Algorithm.Algorithm.String(), true
 }
 
-// parseDERChain parses raw certificates from a TLS ≤1.2 Certificate message.
+// Limits on what the scanner does with a server's certificates, so a hostile
+// server can't make chain verification cost minutes of CPU (a huge RSA
+// modulus makes every signature check expensive).
+const (
+	maxChainCerts    = 10   // certificates read from one chain
+	maxVerifyRSABits = 8192 // the largest RSA key the verifier will use (as crypto/tls)
+	verifyTimeout    = 5 * time.Second
+)
+
+// verifyFunc is x509 verification; tests replace it to simulate a slow check.
+var verifyFunc = func(c *x509.Certificate, opts x509.VerifyOptions) error {
+	_, err := c.Verify(opts)
+	return err
+}
+
+// parseDERChain parses raw certificates from a TLS ≤1.2 Certificate message,
+// at most maxChainCerts of them.
 func parseDERChain(ders [][]byte) ([]*x509.Certificate, error) {
 	var out []*x509.Certificate
-	for _, d := range ders {
+	for _, d := range ders[:min(len(ders), maxChainCerts)] {
 		c, err := x509.ParseCertificate(d)
 		if err != nil {
 			return out, err
@@ -142,18 +159,47 @@ func parseDERChain(ders [][]byte) ([]*x509.Certificate, error) {
 }
 
 // verifyChain checks the chain against the system roots, for information
-// only: the scanner never refuses a handshake because of trust.
+// only: the scanner never refuses a handshake because of trust. Chains with
+// keys too large to check cheaply are reported as not verified, and the
+// check gives up after verifyTimeout.
 func verifyChain(certs []*x509.Certificate, host string) (bool, string) {
+	return verifyChainWithin(certs, host, verifyTimeout)
+}
+
+func verifyChainWithin(certs []*x509.Certificate, host string, timeout time.Duration) (bool, string) {
 	if len(certs) == 0 {
 		return false, "no certificate"
+	}
+	certs = certs[:min(len(certs), maxChainCerts)]
+	for i, c := range certs {
+		if k, ok := c.PublicKey.(*rsa.PublicKey); ok && k.N.BitLen() > maxVerifyRSABits {
+			return false, fmt.Sprintf("not verified: certificate %d has a %d-bit RSA key (the verifier stops at %d bits)",
+				i+1, k.N.BitLen(), maxVerifyRSABits)
+		}
 	}
 	inter := x509.NewCertPool()
 	for _, c := range certs[1:] {
 		inter.AddCert(c)
 	}
-	_, err := certs[0].Verify(x509.VerifyOptions{DNSName: host, Intermediates: inter})
-	if err != nil {
-		return false, err.Error()
+	done := make(chan error, 1)
+	verify := verifyFunc
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				done <- fmt.Errorf("not verified: the verifier failed (%v)", r)
+			}
+		}()
+		done <- verify(certs[0], x509.VerifyOptions{DNSName: host, Intermediates: inter})
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	case <-timer.C:
+		return false, fmt.Sprintf("not verified: verification took longer than %s", timeout)
 	}
-	return true, ""
 }

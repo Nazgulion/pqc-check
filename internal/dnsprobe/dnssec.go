@@ -111,10 +111,10 @@ func exchange(ctx context.Context, srv, name string, qtype uint16) (*dns.Msg, er
 	m.SetQuestion(dns.Fqdn(name), qtype)
 	m.SetEdns0(1232, false)
 	c := &dns.Client{Timeout: 4 * time.Second}
-	resp, _, err := c.ExchangeContext(ctx, m, srv)
+	resp, err := exchangeOnce(ctx, c, m, srv)
 	if err == nil && resp.Truncated {
 		c.Net = "tcp"
-		resp, _, err = c.ExchangeContext(ctx, m, srv)
+		resp, err = exchangeOnce(ctx, c, m, srv)
 	}
 	if err != nil {
 		return nil, err
@@ -123,6 +123,23 @@ func exchange(ctx context.Context, srv, name string, qtype uint16) (*dns.Msg, er
 		return nil, fmt.Errorf("%s query for %s: %s", dns.TypeToString[qtype], name, dns.RcodeToString[resp.Rcode])
 	}
 	return resp, nil
+}
+
+// exchangeOnce is dns.Client.ExchangeContext, except that cancelling ctx
+// aborts the exchange at once (miekg/dns only honours the ctx deadline).
+func exchangeOnce(ctx context.Context, c *dns.Client, m *dns.Msg, srv string) (*dns.Msg, error) {
+	co, err := c.DialContext(ctx, srv)
+	if err != nil {
+		return nil, err
+	}
+	defer co.Close()
+	stop := context.AfterFunc(ctx, func() { _ = co.Close() })
+	defer stop()
+	resp, _, err := c.ExchangeWithConnContext(ctx, m, co)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return resp, err
 }
 
 // lookup walks up from host to find the zone apex (the first name that owns
