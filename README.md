@@ -1,4 +1,8 @@
-# pqc-check
+<p align="center">
+  <img src="assets/icon.svg" width="112" height="112" alt="pqc-check logo: a shield with a lattice pattern and a check mark">
+</p>
+
+<h1 align="center">pqc-check</h1>
 
 Test a domain's readiness for post-quantum cryptography (PQC) from the command line. You get an A–F grade, a table of endpoints, and a fix for every finding.
 
