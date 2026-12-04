@@ -1,0 +1,58 @@
+# GoReleaser: builds every platform and publishes a GitHub release when a tag
+# such as v1.2.3 is pushed (see .github/workflows/release.yml).
+# Check this file locally with: goreleaser check
+version: 2
+project_name: pqc-check
+
+before:
+  hooks:
+    - go mod download
+    - sh -c "scripts/third_party_licenses.sh > THIRD_PARTY_LICENSES.txt"
+
+builds:
+  - id: pqc-check
+    main: ./cmd/pqc-check
+    binary: pqc-check
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w -X github.com/Nazgulion/pqc-check/internal/scan.Version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: default
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - LICENSE
+      - THIRD_PARTY_LICENSES.txt
+      - skill/pqc-domain-check/SKILL.md
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+  extra_files:
+    - glob: skill/pqc-domain-check/SKILL.md
+      name_template: pqc-domain-check.SKILL.md
+
+release:
+  extra_files:
+    - glob: skill/pqc-domain-check/SKILL.md
+      name_template: pqc-domain-check.SKILL.md
+  footer: |
+    Verify your download before running it: `sha256sum --ignore-missing -c SHA256SUMS`
+    (macOS: `shasum -a 256 --ignore-missing -c SHA256SUMS`).
+
+changelog:
+  use: github
+  sort: asc

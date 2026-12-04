@@ -1,0 +1,48 @@
+# Test lab: servers with known PQC configurations. Every service listens on
+# its real port (443 / 22) on a private Docker network; run.sh scans each
+# container's IP with pqc-check and checks the expected result.
+name: pqc-check-lab
+
+services:
+  # Hybrid PQC positive: nginx on Alpine (OpenSSL ≥ 3.5), X25519MLKEM768 first.
+  pqc-positive:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/pqc-positive.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/certs:ro
+
+  # PQC supported but not preferred: classical group first, server order enforced.
+  pqc-not-preferred:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/pqc-not-preferred.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/certs:ro
+
+  # PQC negative: nginx 1.24 image (OpenSSL 1.1.1, i.e. pre-3.5: no ML-KEM).
+  pqc-negative:
+    image: nginx:1.24
+    volumes:
+      - ./nginx/pqc-negative.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/certs:ro
+
+  # RSA key transport only (TLS_RSA_WITH_AES_128_GCM_SHA256), TLS 1.2.
+  rsa-kex:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/rsa-kex.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/certs:ro
+
+  # Old TLS: TLS 1.0 and 1.1 enabled.
+  old-tls:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/old-tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/certs:ro
+
+  # SSH positive: OpenSSH 10.x (ML-KEM hybrid by default).
+  ssh-new:
+    build: { context: ., dockerfile: Dockerfile.ssh-new }
+
+  # SSH negative: OpenSSH 8.6 (Alpine 3.14), RSA-only host key.
+  ssh-old:
+    build: { context: ., dockerfile: Dockerfile.ssh-old }
